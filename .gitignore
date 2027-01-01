@@ -1,0 +1,16 @@
+.DS_Store
+/build*/
+/dist/
+/CMakeUserPresets.json
+/compile_commands.json
+/evidence/
+/artifacts/
+/out/
+__pycache__/
+*.pyc
+*.p12
+*.pfx
+*.p8
+*.keychain*
+.env
+.env.*

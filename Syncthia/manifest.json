@@ -1,0 +1,14 @@
+{
+  "uri": "musescore://extensions/syncthia",
+  "type": "form",
+  "title": "Syncthia",
+  "description": "24 PPQN MIDI Clock driven by Audacity transport and tempo.",
+  "version": "0.1.0",
+  "apiversion": 2,
+  "modal": false,
+  "actions": [
+    { "code": "start", "title": "Start Clock Daemon", "path": "Start.qml" },
+    { "code": "configure", "title": "Configure…", "path": "Configure.qml" },
+    { "code": "stop", "title": "Stop Clock Daemon", "path": "Stop.qml" }
+  ]
+}

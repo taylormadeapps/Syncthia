@@ -1,0 +1,4 @@
+module SyncthiaNative
+plugin syncthia
+classname SyncthiaPlugin
+singleton Daemon 1.0 Daemon.qml
