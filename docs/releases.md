@@ -31,6 +31,7 @@ results separate. Choose only the platforms approved for this release.
 | --- | --- | --- | --- |
 | Apple silicon Mac | `Syncthia-X.Y.Z-macOS-arm64.pkg` | Signed dylib, signed package, notarised and stapled | [Mac builder](../packaging/macos/README.md) |
 | Windows x64 | `Syncthia-X.Y.Z-Windows-x64.exe` | Unsigned DLL, installer and uninstaller | [Windows builder](../packaging/windows/README.md) |
+| Windows ARM64 | `Syncthia-X.Y.Z-Windows-arm64.exe` | Unsigned DLL, installer and uninstaller | [Windows builder](../packaging/windows/README.md) |
 
 Use the staged Windows runtime for release checks. The fixture in the
 installer tests has no executable code. Never ship that fixture. For the Mac
@@ -52,6 +53,10 @@ extension path and hash. Keep evidence for each applicable case.
 | Failed update | Inspect original files and recovery path before retrying |
 | Removal | Tools entry disappears after relaunch, settings and unrelated files survive |
 
+On Windows on Arm, verify native ARM64 and emulated x64 separately.
+Record the architecture of the running Audacity process and the loaded DLL.
+Check that Configure shows MIDI output and Clock delay. Test switching
+architectures with a saved configuration when both packages are available.
 On a first release record which upgrade scenarios could not be exercised.
 Record inspection separately from installation and physical device testing.
 
@@ -82,10 +87,14 @@ a private signing profile or an upload token in any shared file.
 
 ## Draft, verify and publish
 
-Only with approval to create a draft, set `notes` to reviewed release notes
-outside the assets directory. State which systems were tested, the unsigned
-Windows policy when applicable and known limitations. Confirm no existing
-release for the tag with `gh release view "$tag" --repo "$repo"`. Distinguish
+Keep release notes outside the assets directory. Lead with what changed and
+who needs the update. Name the tested systems, unsigned Windows builds and
+known limitations. Link to [timing results](timing.md) for measurements.
+See the [0.1.1 release notes](release-notes/0.1.1.md) and [revised 0.1.0 notes](release-notes/0.1.0.md).
+
+With approval to create a GitHub draft, set `notes` to the reviewed file for
+this tag. Check for an existing release with
+`gh release view "$tag" --repo "$repo"`. Distinguish
 an absent release from an authentication or network failure. Check the exact
 asset list again before upload.
 

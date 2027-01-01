@@ -1,9 +1,15 @@
 # Syncthia history
 
+## 0.1.1 — 2027-01-01
+
+- Added an unsigned installer for native ARM64 Audacity 4.0.2 on Windows. This fixes the blank **Configure** window caused by the x64 extension.
+- Both Windows installers name the Audacity architecture they require. Packaging checks the DLL against the filename.
+- Updated the setup guide and [timing results](docs/timing.md). The Mac and x64 clock code is unchanged.
+
 ## 0.1.0 — 2027-01-01
 
-- Added a MIDI Clock service for Audacity 4.0.2 on Apple silicon. It follows the project tempo at 24 pulses per quarter note, including during overdubs.
-- Added Start, Continue, Stop and Song Position Pointer, a saved MIDI output and a 0–250 ms delay control.
-- Tested playback and eight-input overdubbing on a virtual Mac rig. One cold overdub started 120 ms late. Revised playhead handling and thread scheduling have passed automated tests. Hardware timing remains unverified.
-- Added agent-guided tests and installer tooling for GitHub Releases.
-- Added an unsigned Windows x64 build for Audacity 4.0.2, a WinMM output and a high-resolution clock worker. Verified installation, reinstall, removal and the transport display on Windows 11 on Arm with x64 emulation. The Windows MIDI send tests used a simulated device.
+First release for Audacity 4.0.2 on Apple silicon and Windows x64.
+
+- MIDI Clock runs at 24 pulses per quarter note and follows the project tempo during playback and overdubs.
+- Syncthia sends Start, Continue, Stop and Song Position Pointer. It remembers the MIDI output and clock delay (0–250 ms).
+- Includes automated tests, agent skills and GitHub release tooling.

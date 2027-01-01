@@ -1,6 +1,6 @@
 # Functional tests
 
-The [automated skill](../.agents/skills/syncthia-test/SKILL.md) exercises a local build. The [host skill](../.agents/skills/syncthia-test-host/SKILL.md) measures a running copy of Audacity or analyses saved captures. A successful simulation alone cannot qualify a live downbeat.
+Use the [automated tests](../.agents/skills/syncthia-test/SKILL.md) for a local build. Use the [host tests](../.agents/skills/syncthia-test-host/SKILL.md) to measure a live Audacity session or analyse saved captures.
 
 ## Automated matrix
 
@@ -13,24 +13,24 @@ mkdir -p evidence
 python3 -B scripts/functional.py all --build "$build" --report evidence/mac-all.json
 ```
 
-On Windows use PowerShell in the x64 Release build environment with CTest and the Qt 6.10.1 MSVC x64 SDK's `bin` directory on `PATH`. The runner checks the original CMake cache and staged DLL. A copied set of executables alone cannot run this procedure.
+On Windows use the matching x64 or ARM64 Release environment with CTest and the target Qt 6.10.1 MSVC SDK's `bin` directory on `PATH`. The runner checks the original CMake cache and staged DLL. A copied set of executables alone cannot run this procedure. Use separate reports for native and emulated runs. Check the architecture in the Qt test banner.
 
 ```powershell
 New-Item -ItemType Directory -Force -Path evidence | Out-Null
-python -B scripts/functional.py all --build "$build" --report evidence/windows-all.json
+python -B scripts/functional.py all --build "$build" --report "evidence/windows-$arch-all.json"
 if ($LASTEXITCODE -ne 0) { throw "Windows functional tests failed" }
 ```
 
 Replace `all` with a named suite and choose a fresh report path for focused verification. The runner rejects suites unavailable on the current platform.
 
-| Suite | macOS | Windows x64 |
+| Suite | macOS | Windows x64 and ARM64 |
 | --- | --- | --- |
 | `all` | CTest runs `clock`, `midi_loopback`, `service` | CTest runs `clock`, `win_midi`, `service` |
 | `clock` | Clock worker with Mac deadlines | Clock worker with Windows deadlines |
 | `midi_loopback` | Core MIDI bytes, timestamp ordering and virtual endpoint removal | Unavailable |
 | `win_midi` | Unavailable | WinMM enumeration, synthetic port identity, disconnects, packet order, send failures and delayed worker submissions |
 | `service` | All nine Qt cases below | All five Qt cases below |
-| `lifecycle` | Four cases covering viewer lifetime, three menu forms, invalid settings, saved destination and disconnect | Three cases covering viewer lifetime, the Configure window and invalid settings |
+| `lifecycle` | Four cases covering viewer lifetime, three menu forms, invalid settings, saved destination and disconnect | Three cases covering viewer lifetime, visible MIDI output and Clock delay labels in Configure, and invalid settings |
 | `timing` | Two cases covering a take shorter than the delay and five simulated recording starts with the host thread blocked for 140 ms | Unavailable |
 | `transport` | Three cases covering project and tempo changes, play, pause, resume, recording with lead-in, positioning and stop | Two cases covering project and tempo changes and disarmed playback, pause, recording and stop |
 
@@ -98,4 +98,4 @@ The analysis reads timestamps in nanoseconds. The independent observer records t
 
 Each take needs one marker, Start and its co-timed first Clock, at least 24 complete clock intervals and a final Stop. The runner checks timestamp order, rounded PPQN at 120 BPM and one pulse per interval when rounded to clock periods. It flags extra transport messages, duplicated captures and incomplete clip evidence. The reported extrema expose interval variation. Clip labels alone cannot prove channel routing. Review the actual tracks.
 
-An outcome of `measured` confirms that the requested evidence was readable and consistent. It places no acceptance limit on start latency. Report every cold and warm result separately, including outliers and invalid takes. An earlier first overdub was about 120 ms late. The virtual route has uncalibrated latency. Physical synchronisation requires separate measurement on the intended hardware.
+`measured` means the capture passed consistency checks. The runner sets no start latency limit. Report every cold and warm result separately, including outliers and invalid takes. The virtual route has uncalibrated latency. Measure hardware separately. See [timing results](timing.md).

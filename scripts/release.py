@@ -17,7 +17,9 @@ def inventory(directory, number, require_sums):
         if "SHA256SUMS" not in entries:
             raise ValueError("Missing SHA256SUMS")
         entries.remove("SHA256SUMS")
-    names = {f"Syncthia-{number}-macOS-arm64.pkg", f"Syncthia-{number}-Windows-x64.exe"}
+    names = {f"Syncthia-{number}-macOS-arm64.pkg",
+             f"Syncthia-{number}-Windows-x64.exe",
+             f"Syncthia-{number}-Windows-arm64.exe"}
     if not entries or not entries <= names:
         raise ValueError(f"Expected only installers for {number}, found {sorted(entries)}")
     for path in directory.iterdir():

@@ -1,10 +1,19 @@
 # Syncthia for Windows
 
-The unsigned NSIS installer targets the standard x64 Windows build of
-Audacity 4.0.2. Use the same x64 Audacity build on native x64 Windows and
-Windows 11 on Arm with [x64 emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation).
-The DLL requires an x64 host process. On Arm the installer checks that
-[Windows can run x64 applications](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getmachinetypeattributes).
+Match the unsigned installer to the **Audacity 4.0.2 process**. Windows 11
+on Arm can run either build of Audacity.
+
+| Audacity build | Syncthia installer | Windows requirement |
+| --- | --- | --- |
+| ARM64 | `Syncthia-X.Y.Z-Windows-arm64.exe` | Windows on Arm |
+| x64 | `Syncthia-X.Y.Z-Windows-x64.exe` | x64 Windows or Windows 11 on Arm with [x64 emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) |
+
+Setup checks the native Windows architecture and, for x64 on Arm,
+[whether Windows can run x64 applications](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getmachinetypeattributes).
+It cannot tell which Audacity build you use. Both share one extension folder
+per user. Installing the matching package replaces the previous managed
+copy. A mismatched DLL can leave the Configure window blank and Audacity's
+log can report `file is for a different processor`.
 Any MIDI hardware requiring its own kernel driver still needs a driver for
 the guest OS architecture.
 
@@ -17,7 +26,7 @@ the guest OS architecture.
   filesystem supporting hard links, such as APFS or NTFS. The output directory
   must be separate from the payload. Existing artifacts are never replaced.
 - A release needs the eight files from [Syncthia](../../Syncthia) and a
-  genuine, unsigned x64 Qt 6 plug-in at `SyncthiaNative/syncthia.dll` inside
+  genuine, unsigned x64 or ARM64 Qt 6 plug-in at `SyncthiaNative/syncthia.dll` inside
   the staged Syncthia folder. Keep Qt runtimes, logs, symbols and signing
   material outside that folder. The installer and uninstaller are unsigned.
 - The [version](../../VERSION) supplies all three public version fields.
@@ -26,36 +35,37 @@ the guest OS architecture.
 
 ## Run from the repository root
 
-Exercise the builder on a disposable fixture without installing anything.
+Exercise both architectures with disposable fixtures.
 
 ```sh
 python3 -B packaging/windows/test.py
 ```
 
-This compiles an installer around an inert PE header fixture with no machine
-code, extracts it and tests rejection paths. The fixture and installer are
-removed on exit. The test substitutes the DLL section check only inside
-the fixture round trip. It proves the actual builder, verifier and checksum
-preparation all refuse the inert input. The test covers packaging only. Never install or distribute
-a fixture.
+The tests compile and extract installers around inert PE headers, check
+that swapped architecture names fail, then clean up. Only the fixture round
+trip substitutes the DLL section check. The actual builder, verifier and
+checksum preparation must refuse a fixture with no executable code.
+Never install or distribute a fixture.
 
 With a real [Windows build](../../BUILD.md), set `stage` to the directory
-containing the Syncthia folder and `out` to a clean output directory.
+containing the Syncthia folder, `out` to a clean output directory and
+`arch` to the intended Audacity architecture (`arm64` or `x64`).
 In a POSIX shell run the following commands.
 
 ```sh
 python3 -B scripts/version.py check --payload "$stage/Syncthia"
 python3 -B packaging/windows/build.py "$stage/Syncthia" "$out"
 version="$(cat VERSION)"
-python3 -B packaging/windows/build.py --verify "$out/Syncthia-$version-Windows-x64.exe"
+python3 -B packaging/windows/build.py --verify "$out/Syncthia-$version-Windows-$arch.exe"
 ```
 
-The builder stages a private copy, checks the payload, compiles and extracts
-the installer and compares the extracted DLL with the staged bytes. It also
+The builder selects the filename and installer checks from the staged DLL's
+[PE machine type](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#machine-types).
+It compiles and extracts the installer, verifies that the DLL architecture
+matches the filename and compares the DLL with the staged bytes. It also
 checks the bootstrapper and DLL image types, certificate tables, executable
 code, an export directory, expected Qt plug-in identifiers, installer naming,
-version and extracted assets. NSIS uses a 32-bit bootstrapper. The Qt DLL
-must be x64.
+version and extracted assets. Both packages use a 32-bit NSIS bootstrapper.
 These static checks cannot prove that the DLL works inside Audacity. Run the
 [release checks](../../docs/releases.md) before publishing to GitHub.
 
@@ -73,14 +83,16 @@ Get-FileHash -LiteralPath $installer -Algorithm SHA256
 .\test-install.ps1 -Installer $installer -Stage $payload
 ```
 
-The test refuses an existing Syncthia installation, registry entry,
+The test checks that the stage's DLL architecture and version match the
+installer name. It refuses an existing Syncthia installation, registry entry,
 staging directory or settings folder. It installs for the current account,
 compares all nine payload hashes with the stage, checks registration,
 tries an update with the DLL locked, reinstalls the same version and
 removes it. It checks that test settings and an unrelated file survive,
 then deletes its own unchanged files and empty test directories. Record the
-output on both x64 and Windows 11 on Arm. A change of version and loading
-the installed extension in Audacity require separate release checks.
+output for each installer and OS combination in the table. A change of
+version, switching architecture and loading the installed extension in
+Audacity require separate release checks.
 
 ## Install, upgrade and removal
 

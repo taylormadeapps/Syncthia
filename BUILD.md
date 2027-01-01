@@ -41,26 +41,45 @@ The [functional tests](docs/functional-tests.md) use private settings, a
 virtual Core MIDI destination and offscreen Qt windows. Keep the build for
 focused retests. The test monitor and SDK stay outside the installed extension.
 
-## Windows x64
+## Windows x64 and ARM64
 
-Use the x64 Developer PowerShell for Visual Studio 2022 with the Windows SDK,
-CMake 3.22 or newer, Ninja and Python 3.9 or newer. Install the Qt 6.10.1
-MSVC 2022 x64 SDK with Core, Gui, Qml, Quick, Quick Controls, Test and the
-offscreen platform plug-in. Point `QTDIR` at its `msvc2022_64` directory.
+Use Developer PowerShell for Visual Studio 2022 with the Windows SDK,
+CMake 3.22 or newer, Ninja and Python 3.9 or newer. Choose a compiler and
+Qt 6.10.1 MSVC SDK for the architecture of the **Audacity process**.
+Include Core, Gui, Qml, Quick, Quick Controls, Test and the offscreen
+platform plug-in. Set `QTDIR` to the target Qt prefix.
+
+| Audacity | MSVC target | Qt kit | DLL machine |
+| --- | --- | --- | --- |
+| Native Windows on Arm | arm64 | MSVC 2022 ARM64 | AA64 |
+| x64, including emulation on Arm | x64 | MSVC 2022 64-bit | 8664 |
+
+The ARM64 Qt kit uses separate tools. Set `QT_HOST_PATH` to the matching
+Qt 6.10.1 x64 host kit containing `bin\moc.exe` when using it. Windows 11
+on Arm can run those tools under emulation. For either build, run the
+tests on Windows capable of executing the target binaries.
 Use the Release build with the dynamic MSVC runtime to match Audacity.
 Keep source, build and stage paths separate. Run on a local volume.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-if (!$env:QTDIR -or !(Test-Path "$env:QTDIR\lib\cmake\Qt6")) { throw 'Set QTDIR to the x64 SDK' }
+$arch = $env:VSCMD_ARG_TGT_ARCH
+if ($arch -notin @('arm64','x64')) { throw 'Use an ARM64 or x64 VS developer shell' }
+if (!$env:QTDIR -or !(Test-Path "$env:QTDIR\lib\cmake\Qt6")) { throw 'Set QTDIR to the target SDK' }
+$options = @()
+if ($arch -eq 'arm64') {
+    if (!(Test-Path "$env:QT_HOST_PATH\bin\moc.exe")) { throw 'Set QT_HOST_PATH to the Qt host kit' }
+    $options += "-DQT_HOST_PATH=$env:QT_HOST_PATH"
+    $options += "-DCMAKE_TOOLCHAIN_FILE=$env:QTDIR\lib\cmake\Qt6\qt.toolchain.cmake"
+}
 $env:Path = "$env:QTDIR\bin;$env:Path"
-$build = Join-Path $PWD 'build\windows-x64-release'
+$build = Join-Path $PWD "build\windows-$arch-release"
 $stage = Join-Path $build 'stage'
 if (Test-Path $stage) { throw 'Select a fresh staging path' }
 Get-PSDrive -PSProvider FileSystem
 python -B scripts/check-harness.py
 if ($LASTEXITCODE) { throw 'Harness check failed' }
-cmake -S . -B "$build" -G Ninja "-DCMAKE_PREFIX_PATH=$env:QTDIR" "-DCMAKE_INSTALL_PREFIX=$stage" -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B "$build" -G Ninja @options "-DCMAKE_PREFIX_PATH=$env:QTDIR" "-DCMAKE_INSTALL_PREFIX=$stage" -DCMAKE_BUILD_TYPE=Release
 if ($LASTEXITCODE) { throw 'Configure failed' }
 cmake --build "$build" --parallel 3
 if ($LASTEXITCODE) { throw 'Build failed' }
@@ -77,16 +96,16 @@ dumpbin /headers /exports /dependents $dll
 if ($LASTEXITCODE) { throw 'DLL inspection failed' }
 ```
 
-Expect machine `8664`, exports `qt_plugin_instance` and
+Expect the machine value above, exports `qt_plugin_instance` and
 `qt_plugin_query_metadata_v2`, and dependencies on the host Qt runtime,
 WinMM and AVRT. Only the DLL and extension files belong in the package.
 Use the [unsigned Windows installer builder](packaging/windows/README.md)
 and [release checks](docs/releases.md) for installation tests.
 
-The first Windows development build used clang-cl 19 targeting
-`x86_64-pc-windows-msvc`, the 10.0.26100 SDK, MSVC 14.44 libraries and
-matching Qt 6.10.1 host tools. The test binaries ran under x64 emulation
-on Windows 11 on Arm. For a cross-build supply the Windows CMake toolchain,
+The Windows development builds use clang-cl 19 targeting
+`aarch64-pc-windows-msvc` or `x86_64-pc-windows-msvc`, the 10.0.26100 SDK,
+MSVC 14.44 libraries for the target and Qt 6.10.1 host tools.
+For a cross-build supply the Windows CMake toolchain,
 target Qt prefix and `QT_HOST_PATH` for the build host. Run the three
 Windows executables on Windows. Preserve the `test-extensions` directory
 beside `service_test.exe` and supply the matching Qt DLLs, platform

@@ -18,9 +18,27 @@ $Installer = (Get-Item -LiteralPath $Installer).FullName
 $Stage = (Get-Item -LiteralPath $Stage).FullName
 $manifest = Get-Content -LiteralPath (Join-Path $Stage 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $version = [string] $manifest.version
+
+function Get-DllArchitecture([string] $Path) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Missing DOS signature.' }
+        $reader.BaseStream.Position = 0x3C
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550) { throw 'Missing PE signature.' }
+        $machine = $reader.ReadUInt16()
+        if ($machine -eq 0x8664) { return 'x64' }
+        if ($machine -eq 0xAA64) { return 'arm64' }
+        throw "Unsupported DLL machine type $machine."
+    } finally {
+        $reader.Dispose()
+    }
+}
+
+$arch = Get-DllArchitecture (Join-Path $Stage 'SyncthiaNative\syncthia.dll')
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or
-    [IO.Path]::GetFileName($Installer) -ne "Syncthia-$version-Windows-x64.exe") {
-    throw 'Expected the verified Windows x64 installer for the staged version.'
+    [IO.Path]::GetFileName($Installer) -ne "Syncthia-$version-Windows-$arch.exe") {
+    throw "Expected the verified Windows $arch installer for the staged version."
 }
 $expected = @{}
 foreach ($name in @('manifest.json', 'Configure.qml', 'Panel.qml', 'Properties.qml', 'Start.qml', 'Stop.qml',
@@ -101,7 +119,7 @@ try {
     Invoke-Setup $Installer 0
     $installed = $true
     Assert-Installed
-    Write-Output "Installed $version at $target"
+    Write-Output "Installed $version ($arch) at $target"
     Write-Output "DLL SHA256 $($expected['SyncthiaNative\syncthia.dll'])"
 
     # Only write a new test profile. Never open or overwrite existing settings.

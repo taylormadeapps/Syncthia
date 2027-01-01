@@ -8,7 +8,7 @@ action is approved.
 | Task | Procedure |
 | --- | --- |
 | Read the product and scope a change | [README](README.md) and [product contracts](Constitution/product.md) |
-| Build the Mac or Windows x64 extension | [syncthia-build](.agents/skills/syncthia-build/SKILL.md) |
+| Build for Apple silicon, Windows x64 or Windows ARM64 | [syncthia-build](.agents/skills/syncthia-build/SKILL.md) |
 | Test clock timing, MIDI or service behaviour | [syncthia-test](.agents/skills/syncthia-test/SKILL.md) |
 | Measure a real Audacity session | [syncthia-test-host](.agents/skills/syncthia-test-host/SKILL.md) |
 | Verify packaging, upgrades and removal | [syncthia-test-installers](.agents/skills/syncthia-test-installers/SKILL.md) |

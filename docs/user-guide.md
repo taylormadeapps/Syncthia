@@ -1,47 +1,78 @@
 # Using Syncthia
 
-## Install on Apple silicon
+## Install
 
-Use the signed Mac installer from [GitHub Releases](https://github.com/taylormadeapps/Syncthia/releases) when a release is available. Close Audacity and run the package under the account that uses it. Check the checksum before installing. See [Mac installation and removal](../packaging/macos/README.md).
+Choose the installer for your copy of [Audacity 4.0.2](https://github.com/audacity/audacity/releases/tag/Audacity-4.0.2).
 
-For a local development build, copy the staged folder as described below. If you already used the installer, skip step 1.
+| Audacity | Syncthia installer |
+| --- | --- |
+| Apple silicon, macOS 13 or later | Mac, signed and notarised |
+| Windows x64 | Windows x64, unsigned |
+| Windows ARM64 | Windows ARM64, unsigned |
 
-## Install on Windows
+On Windows 11 on Arm, check `Audacity4.exe` in Task Manager → Details.
+Right-click a column heading and choose **Select columns → Architecture**.
 
-Use [Audacity 4.0.2 x64](https://github.com/audacity/audacity/releases/tag/Audacity-4.0.2),
-including on Windows 11 on Arm. The native Arm64 edition cannot load the x64 DLL.
-Close Audacity, verify the installer checksum and run
-`Syncthia-X.Y.Z-Windows-x64.exe` as the account that uses Audacity.
-The installer is unsigned. See [installation and removal](../packaging/windows/README.md).
+[Download Syncthia 0.1.1](../README.md#download-syncthia-011), check the
+SHA-256 checksum, quit Audacity and run the installer under your usual account.
 
-Connect a MIDI interface before starting. Windows must supply a unique
-device interface path for the selected WinMM output. Ports without an ID
-or with a shared ID are omitted. A machine with only Microsoft GS Wavetable
-Synth may show **No outputs**. Connect the interface and click **Refresh**.
+If you used the x64 installer and **Configure** was blank in ARM64 Audacity,
+run the ARM64 installer to upgrade. Your settings carry over.
 
-## Set up your rig
+## First take
 
-1. For manual installation only, quit Audacity. Open the staging directory from the [build guide](../BUILD.md) or unzip a local development archive. Copy the entire **Syncthia** folder, including **SyncthiaNative**, into `~/Library/Application Support/Audacity/Audacity4/extensions/` on macOS or `%LOCALAPPDATA%\Audacity\Audacity4\extensions` on Windows. Create the extensions folder if necessary. The manifest should be directly inside the installed Syncthia folder.
-2. Launch Audacity 4.0.2 and open the project. Keep the toolbar time display visible. Set your project BPM in Audacity. Set the hardware to follow external MIDI Clock and transport.
-3. With transport stopped, choose **Tools → Syncthia → Configure…**. Select the MIDI destination, leave delay at 0.0 ms initially and click **Apply**. Click **Start**, check that the daemon is running, then click **OK**.
-4. Press Play or Record in Audacity. Closing the form leaves the daemon listening. The live status distinguishes the armed service from a clock that is actively sending.
-5. On subsequent launches choose **Tools → Syncthia → Start Clock Daemon**. If setup is missing, this opens the controls. **Stop Clock Daemon** disarms the service and releases the port. Stopping the Audacity transport leaves the daemon armed.
+1. Connect your MIDI interface. Set the sequencer to follow external MIDI Clock and transport. Use only one clock source on the port.
+2. Open the project and set its tempo in Audacity. Keep the toolbar time display visible. Stop playback and move the playhead to zero.
+3. In **Tools → Syncthia → Configure…**, choose your **MIDI output**, leave **Clock delay** at **0.0 ms** and click **Apply**.
+4. Click **Start** to arm Syncthia. When you see **Daemon running**, click **OK**. **Clock output** stays **Idle** until the take starts.
+5. Press **Play** or **Record** in Audacity to start the sequencer. Press **Stop** in Audacity to end the take.
 
-Close the form before opening Audacity Preferences or quitting. A separate extension probe previously hit a host crash after Preferences reloaded extensions with its viewer still open. Avoid running two clock masters on the same port.
+Syncthia stays ready between takes. After relaunching Audacity, open the project and choose **Tools → Syncthia → Start Clock Daemon** to use your saved output and delay.
 
-## Settings
+## What the buttons do
 
-- The MIDI destination is remembered by its Core MIDI unique ID on macOS or its device interface path on Windows. MIDI Clock is channel independent. Syncthia never picks another destination automatically. If a device disappears, reconnect it, click **Refresh**, check the destination and start again.
-- **Clock delay** moves Start, Continue, position, clock pulses and transport Stop together by 0 to 250 ms in 0.1 ms steps. If hardware is 3 ms early, try 3.0 ms. A positive delay cannot correct a late start. The separate service Stop is immediate and cancels unsent events.
-- **Apply** saves and reopens an armed output. **OK** saves and closes. **Cancel** discards unapplied edits. Service controls take effect immediately. Stop transport before applying settings, starting or restarting.
-- Settings live in `~/Library/Preferences/Syncthia/Syncthia.ini` on macOS and `%LOCALAPPDATA%\Syncthia\Syncthia.ini` on Windows. The daemon starts disarmed after relaunch. To reset the settings, quit Audacity and move that file aside. For manual copies, quit and remove the installed Syncthia folder. For Windows installer builds, quit and use Installed apps.
+The **Start**, **Stop** and **Restart** buttons in Configure control the clock daemon. **Stop** releases the MIDI port and cancels pending messages immediately. **Tools → Syncthia → Stop Clock Daemon** does the same.
 
-## Transport behaviour
+Stop Audacity’s transport before changing settings or restarting Syncthia. **Apply** saves the settings and reopens the port if Syncthia is running. **OK** saves and closes. **Cancel** discards unsaved edits. Close Configure before opening Audacity Preferences or quitting.
 
-Start from zero sends Start (FA) and the first Clock (F8) together. A nonzero start sends Song Position Pointer (F2), Continue (FB) and Clock. Pause sends Stop (FC), resume sends Continue and Clock, and transport stop sends Stop. These are MIDI System messages. There is no MIDI channel, MTC or MMC configuration.
+## Starting partway through a song
 
-Song Position Pointer counts whole sixteenth notes. Positions are rounded down. Its maximum is 16,383 sixteenths. Start on a sixteenth boundary for the best alignment and check that the device implements position and Continue. Hardware response to simultaneous Start and first Clock varies. Seek and loop detection uses playhead observations, so small jumps may be missed. Clock generation follows the project BPM and applies limited drift correction after the display settles. It has no advance notice of transport start.
+| Audacity | MIDI messages |
+| --- | --- |
+| Play or record from zero | Start and first Clock together |
+| Start elsewhere | Song Position Pointer, Continue, Clock |
+| Pause or stop | Stop |
+| Resume | Continue, Clock |
 
-A lost port, invalid position, full queue or missed full clock interval can stop the service. Check Configure before restarting. Test timing on your own interface. The Windows host check covered x64 emulation and disarmed transport. Intel Mac and physical MIDI timing are unverified.
+If your sequencer only starts from zero, check that it supports **Song Position Pointer** and **Continue**. For the closest match, start on a sixteenth note. Syncthia rounds positions down to whole sixteenths, up to 16,383. It can miss small jumps and short loops.
 
-Local Mac development builds have an ad hoc signature and have not been notarised. A copy transferred to another Mac may be blocked by macOS. Syncthia depends on the host's Qt 6.10.1 runtime and internal Audacity model signals. Recheck compatibility before changing Audacity versions.
+MIDI Clock uses no channel. Syncthia sends neither MTC nor MMC.
+
+## Troubleshooting
+
+- **Blank Configure window on Windows** — check the Audacity architecture above. Both installers use the same folder. Quit Audacity and run the matching installer.
+- **No outputs** — reconnect your interface and click **Refresh**. Syncthia never switches ports automatically. On Windows, only ports with a unique device interface path appear. Microsoft GS Wavetable Synth alone may leave the list empty.
+- **No project clock** — open a project and show the time display on the toolbar.
+- **Start is greyed out** — stop the transport, wait for MIDI Stop and apply any changes. Check whether the daemon is already running.
+- **Clock stopped** — check the MIDI port and project position, then arm Syncthia again.
+- **Sequencer plays early** — [measure the delay](timing.md) before adjusting it.
+
+## Removal and settings
+
+Quit Audacity first. On Windows, remove **Syncthia for Audacity 4** from Installed apps. On Mac or for a manual install, remove only Syncthia’s files from the folder below.
+
+- [Mac](../packaging/macos/README.md) — `~/Library/Application Support/Audacity/Audacity4/extensions/Syncthia`
+- [Windows](../packaging/windows/README.md) — `%LOCALAPPDATA%\Audacity\Audacity4\extensions\Syncthia`
+
+Removal preserves your settings. To reset them, move the relevant file aside while Audacity is closed.
+
+- Mac — `~/Library/Preferences/Syncthia/Syncthia.ini`
+- Windows — `%LOCALAPPDATA%\Syncthia\Syncthia.ini`
+
+## Manual installation
+
+Quit Audacity. Copy the whole [staged Syncthia folder](../BUILD.md), including
+`SyncthiaNative`, into the appropriate `extensions` directory above. Create
+the directory if needed. Check that `manifest.json` sits directly inside
+`Syncthia`. Local Mac builds use an ad hoc signature and may be blocked on
+another Mac.

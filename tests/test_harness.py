@@ -135,9 +135,11 @@ class Release(unittest.TestCase):
         self.number = version.read_version()
         self.mac = self.assets / f"Syncthia-{self.number}-macOS-arm64.pkg"
         self.windows = self.assets / f"Syncthia-{self.number}-Windows-x64.exe"
+        self.windows_arm = self.assets / f"Syncthia-{self.number}-Windows-arm64.exe"
 
     def test_reject_unexpected_assets(self):
-        for name in ("build.zip", "SHA256SUMS", "Syncthia-1.0.0-UNSIGNED-TEST.pkg", "debug.log"):
+        for name in ("build.zip", "SHA256SUMS", "Syncthia-1.0.0-UNSIGNED-TEST.pkg", "debug.log",
+                     f"Syncthia-{self.number}-Windows-arm64ec.exe"):
             path = self.assets / name
             path.write_bytes(b"unapproved")
             with self.assertRaisesRegex(ValueError, "only installers"):
@@ -156,9 +158,12 @@ class Release(unittest.TestCase):
     def test_verified_assets_and_download(self, run):
         self.mac.write_bytes(b"mac fixture")
         self.windows.write_bytes(b"windows fixture")
+        self.windows_arm.write_bytes(b"windows arm64 fixture")
         with contextlib.redirect_stdout(io.StringIO()):
             release.prepare(self.assets, self.number)
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual({call.args[0][-1] for call in run.call_args_list},
+                         {self.windows.resolve(), self.windows_arm.resolve(), self.mac.resolve()})
         for call in run.call_args_list:
             self.assertIn("--verify", call.args[0])
             self.assertTrue(call.kwargs["check"])

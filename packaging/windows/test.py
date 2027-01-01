@@ -14,13 +14,13 @@ from pathlib import Path
 import build
 
 
-def header_fixture():
+def header_fixture(machine=0x8664):
     # Header and identifying strings only. This fixture has no machine code
     # and cannot serve as a functioning Windows extension.
     sample = bytearray(1024)
     sample[:2] = b"MZ"
     struct.pack_into("<I", sample, 60, 128)
-    struct.pack_into("<4sHHIIIHH", sample, 128, b"PE\0\0", 0x8664, 1, 0, 0, 0, 240, 0x2022)
+    struct.pack_into("<4sHHIIIHH", sample, 128, b"PE\0\0", machine, 1, 0, 0, 0, 240, 0x2022)
     struct.pack_into("<H", sample, 152, 0x20B)
     struct.pack_into("<I", sample, 152 + 108, 16)
     return sample + b"SyncthiaPlugin\0qt_plugin_instance\0qt_plugin_query_metadata_v2\0"
@@ -46,21 +46,35 @@ class Packaging(unittest.TestCase):
         else:
             self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_round_trip(self):
+    def test_x64_round_trip(self):
+        self.round_trip("x64", "arm64")
+
+    def test_arm64_round_trip(self):
+        self.dll.write_bytes(header_fixture(0xAA64))
+        self.round_trip("arm64", "x64")
+
+    def round_trip(self, arch, other):
         self.cli(self.payload, self.out, fail="Missing executable code")
         # Exercise extraction, byte equality, installer version, architecture
         # and signing checks with an inert fixture inside this test only.
         with patch.object(build, "require_dll_sections") as sections:
             installer = build.build(self.payload, self.out)
             self.assertEqual(sections.call_count, 2)
+            number = build.version()
+            self.assertEqual(installer.name, f"Syncthia-{number}-Windows-{arch}.exe")
+            with self.assertRaisesRegex(FileExistsError, "Existing artifact"):
+                build.build(self.payload, self.out)
+            renamed = self.base / f"Syncthia-{number}-Windows-{other}.exe"
+            shutil.copyfile(installer, renamed)
+            with self.assertRaisesRegex(ValueError, f"does not match the extracted {arch} DLL"):
+                build.verify(renamed, self.base / "extracted")
         self.cli("--verify", installer, fail="Missing executable code")
         result = subprocess.run([sys.executable, "-B", build.ROOT / "scripts/release.py",
-                                 "prepare", "--assets", self.out, "--tag", build.version()],
+                                 "prepare", "--assets", self.out, "--tag", number],
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Missing executable code", result.stderr)
         self.assertFalse((self.out / "SHA256SUMS").exists())
-        self.cli(self.payload, self.out, fail="Existing artifact")
         data = installer.read_bytes()
         pe = struct.unpack_from("<I", data, 60)[0]
         signed = bytearray(data)
@@ -71,9 +85,10 @@ class Packaging(unittest.TestCase):
         self.cli("--verify", installer, fail="Invalid PE header")
 
     def test_bad_binaries(self):
-        for offset, value, error in [(132, 0xAA64, "x64 DLL"), (150, 2, "x64 DLL"),
-                                     (152, 0x10B, "x64 DLL"), (296, 1024, "unsigned")]:
-            with self.subTest(offset=offset):
+        dll_error = "x64 or ARM64 DLL"
+        for offset, value, error in [(132, 0x14C, dll_error), (132, 0xA641, dll_error),
+                                     (150, 2, dll_error), (152, 0x10B, dll_error), (296, 1024, "unsigned")]:
+            with self.subTest(offset=offset, value=value):
                 bad = header_fixture()
                 struct.pack_into("<H", bad, offset, value)
                 self.dll.write_bytes(bad)
@@ -82,7 +97,7 @@ class Packaging(unittest.TestCase):
         self.dll.write_bytes(header_fixture()[:1024])
         self.cli(self.payload, self.out, fail="Syncthia Qt 6")
         self.dll.rename(self.dll.with_name("libsyncthia.dylib"))
-        self.cli(self.payload, self.out, fail="Windows x64 build")
+        self.cli(self.payload, self.out, fail="Windows build")
 
 
 if __name__ == "__main__":

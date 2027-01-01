@@ -15,12 +15,20 @@ CRCCheck force
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\RuminantAudioWorks.Syncthia"
 !define DLL "SyncthiaNative\syncthia.dll"
 
-Name "${APP} ${VERSION}"
-OutFile "Syncthia-${VERSION}-Windows-x64.exe"
+!if "${ARCH}" == "arm64"
+    !define HOST "ARM64"
+!else if "${ARCH}" == "x64"
+    !define HOST "x64"
+!else
+    !error "Set ARCH to the staged DLL architecture (x64 or arm64)."
+!endif
+
+Name "${APP} ${VERSION} for ${HOST} Audacity"
+OutFile "Syncthia-${VERSION}-Windows-${ARCH}.exe"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "ProductName" "${APP}"
-VIAddVersionKey "FileDescription" "${APP} installer for Audacity 4"
+VIAddVersionKey "FileDescription" "${APP} installer for ${HOST} Audacity 4"
 VIAddVersionKey "LegalCopyright" "Copyright ${PUBLISHER}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
@@ -45,7 +53,12 @@ UninstPage instfiles
 !macroend
 
 Function .onInit
-    ; Only the extension needs x64. Keep removal available if emulation changes.
+    ; Check the extension's requirements on install. Keep removal available.
+!if "${ARCH}" == "arm64"
+    ${IfNot} ${IsNativeARM64}
+        !insertmacro fail "Syncthia for ARM64 Audacity requires Windows on Arm."
+    ${EndIf}
+!else
     ${IfNot} ${IsNativeAMD64}
         StrCpy $0 0
         StrCpy $1 -1
@@ -60,8 +73,9 @@ Function .onInit
             !insertmacro fail "Syncthia needs x64 Audacity on x64 Windows or Windows 11 on Arm with x64 emulation."
         ${EndIf}
     ${EndIf}
+!endif
     !insertmacro init
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Close Audacity before continuing.$\r$\n$\r$\nInstall Syncthia ${VERSION} for this account in the standard Audacity 4 extensions directory?" /SD IDOK IDOK +2
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "This installer requires the ${HOST} version of Audacity 4. Close Audacity before continuing.$\r$\n$\r$\nInstall Syncthia ${VERSION} for this account in the standard Audacity 4 extensions directory?" /SD IDOK IDOK +2
     Abort
 FunctionEnd
 

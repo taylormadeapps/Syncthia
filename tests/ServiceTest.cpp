@@ -208,6 +208,17 @@ private slots:
         QVERIFY2(form, qPrintable(action.errorString()));
         QCoreApplication::processEvents();
         QVERIFY(form->property("visible").toBool());
+        // A visible window can still be empty if the editor failed to load.
+        const auto hasLabel = [&form](const QString& text) {
+            const auto children = form->findChildren<QObject*>();
+            for (auto* child : children) {
+                if (child->property("text").toString() == text && child->property("visible").toBool())
+                    return true;
+            }
+            return false;
+        };
+        QTRY_VERIFY(hasLabel(QStringLiteral("MIDI output")));
+        QTRY_VERIFY(hasLabel(QStringLiteral("Clock delay")));
     }
 #else
     void menuLifecycle() {

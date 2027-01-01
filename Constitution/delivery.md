@@ -7,6 +7,9 @@ native library and Developer ID Installer identity for the package. Verify
 both signatures, notarisation, the stapled ticket and the current-user
 install destination. Keep credentials on the signing Mac. Windows release
 installers and their native Syncthia DLL are unsigned by design.
+Build Windows x64 and ARM64 separately. Match the package name and DLL
+machine type to the Audacity process, including when x64 Audacity runs
+under emulation. Both builds use the same per-user extension location.
 
 Keep test packages separate. Test install, upgrade and removal on the actual
 target with a disposable account. Confirm that Audacity loads the correct

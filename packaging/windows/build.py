@@ -14,6 +14,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DLL = Path("SyncthiaNative/syncthia.dll")
+DLL_ARCHITECTURES = {0x8664: "x64", 0xAA64: "arm64"}
 STAGE = Path("$LOCALAPPDATA/Audacity/Audacity4/Syncthia.pending")
 SCRATCH = "/private/tmp" if sys.platform == "darwin" else None
 
@@ -50,12 +51,14 @@ def check_pe(path, *, plugin):
     if data[pe:pe+4] != b"PE\0\0":
         raise ValueError(f"Invalid PE header in {path.name}")
     optional = pe + 24
-    # The 32-bit NSIS bootstrapper checks for x64 app support on the target.
-    machine, magic, directories = (0x8664, 0x20B, 112) if plugin else (0x14C, 0x10B, 96)
+    # Both packages use the same 32-bit NSIS bootstrapper.
+    machine = field("H", pe + 4)
+    supported = machine in DLL_ARCHITECTURES if plugin else machine == 0x14C
+    magic, directories = (0x20B, 112) if plugin else (0x10B, 96)
     flags = field("H", pe + 22)
-    if (field("H", pe + 4) != machine or field("H", optional) != magic
+    if (not supported or field("H", optional) != magic
             or not flags & 2 or bool(flags & 0x2000) != plugin):
-        raise ValueError("Expected an x64 DLL" if plugin else "Expected an NSIS executable")
+        raise ValueError("Expected an x64 or ARM64 DLL" if plugin else "Expected an NSIS executable")
     size = field("H", pe + 20)
     count = field("H", pe + 6)
     if (size < directories + 40 or field("I", optional + directories - 4) < 5
@@ -68,6 +71,11 @@ def check_pe(path, *, plugin):
         raise ValueError("Expected the Syncthia Qt 6 extension")
     if plugin:
         require_dll_sections(data, optional + size, count, field("I", optional + directories))
+        return DLL_ARCHITECTURES[machine]
+
+
+def installer_name(number, arch):
+    return f"Syncthia-{number}-Windows-{arch}.exe"
 
 
 def version(payload=None):
@@ -82,7 +90,7 @@ def version(payload=None):
 
 def verify(installer, unpacked, source=None):
     number = version()
-    if (installer.name != f"Syncthia-{number}-Windows-x64.exe"
+    if (installer.name not in {installer_name(number, arch) for arch in DLL_ARCHITECTURES.values()}
             or installer.is_symlink() or not installer.is_file()):
         raise ValueError("Expected the Windows installer for the current version")
     check_pe(installer, plugin=False)
@@ -107,7 +115,9 @@ def verify(installer, unpacked, source=None):
     uninstaller.unlink()
     if version(extracted) != number:
         raise ValueError("Extracted manifest version mismatch")
-    check_pe(extracted / DLL, plugin=True)
+    arch = check_pe(extracted / DLL, plugin=True)
+    if installer.name != installer_name(number, arch):
+        raise ValueError(f"Installer filename does not match the extracted {arch} DLL")
     if source and (source / DLL).read_bytes() != (extracted / DLL).read_bytes():
         raise ValueError("NSIS DLL payload mismatch")
 
@@ -117,23 +127,24 @@ def build(payload, destination):
         raise ValueError("Keep installer output outside the staged extension")
     number = version(payload)
     if not (payload / DLL).is_file():
-        raise ValueError("Expected SyncthiaNative/syncthia.dll from a Windows x64 build")
-    out = destination / f"Syncthia-{number}-Windows-x64.exe"
-    if payload.resolve() in out.resolve().parents:
-        raise ValueError("Keep installer output outside the extension payload")
-    if out.exists() or out.is_symlink():
-        raise FileExistsError(f"Existing artifact: {out}")
+        raise ValueError("Expected SyncthiaNative/syncthia.dll from a Windows build")
     with tempfile.TemporaryDirectory(prefix="syncthia-win-", dir=SCRATCH) as work:
         work = Path(work)
         source = work / "Syncthia"
         shutil.copytree(payload, source, symlinks=True)
         if version(source) != number:
             raise ValueError("Version changed while staging")
-        check_pe(source / DLL, plugin=True)
+        arch = check_pe(source / DLL, plugin=True)
+        out = destination / installer_name(number, arch)
+        if payload.resolve() in out.resolve().parents:
+            raise ValueError("Keep installer output outside the extension payload")
+        if out.exists() or out.is_symlink():
+            raise FileExistsError(f"Existing artifact: {out}")
         shutil.copyfile(HERE / "installer.nsi", work / "installer.nsi")
         option = "/" if os.name == "nt" else "-"
         subprocess.run(["makensis", option + "NOCONFIG", option + "WX", option + "V2",
-                        option + "DVERSION=" + number, "installer.nsi"], cwd=work, check=True)
+                        option + "DVERSION=" + number, option + "DARCH=" + arch, "installer.nsi"],
+                       cwd=work, check=True)
         installer = work / out.name
         verify(installer, work / "extracted", source)
         destination.mkdir(parents=True, exist_ok=True)
