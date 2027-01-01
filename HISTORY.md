@@ -1,6 +1,6 @@
 # Syncthia history
 
-## 0.1.0 — Unreleased
+## 0.1.0 — 2027-01-01
 
 - Added a MIDI Clock service for Audacity 4.0.2 on Apple silicon. It follows the project tempo at 24 pulses per quarter note, including during overdubs.
 - Added Start, Continue, Stop and Song Position Pointer, a saved MIDI output and a 0–250 ms delay control.
