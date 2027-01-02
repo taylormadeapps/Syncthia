@@ -27,12 +27,14 @@ Start and the first Clock shared a timestamp. Seven pulses arrived at
 
 ### Windows 11 on Arm
 
-In development testing for 0.2.0, the clock passed two foreground tests
-per build on native ARM64 and emulated x64. The simulated WinMM driver verified the
-message order and checked for early sends. The service tests loaded each
-DLL with the Qt runtimes from Audacity 4.0.2 and 4.1 Beta 1. These tests
-used simulated transport events. They cannot measure when Audacity
-signals Record or where recorded beats land on its grid.
+We ran the 0.2.0 clock in Windows 11 on Arm under Parallels on an M1 Mac.
+Native ARM64 and emulated x64 each passed five of six runs. One run per
+build missed a 6 ms deadline. Audacity was closed.
+
+In four subsequent 16-bar runs at 120 BPM, all 6,144 pulses arrived at
+the simulated output. Five were at least 6 ms late. Each following pulse
+was within 1.8 ms of its scheduled time. These figures describe that VM.
+We have no measurements from a native x64 PC or a physical Windows MIDI port.
 
 ### Windows 11 on Arm, versions 0.1.0 and 0.1.1
 

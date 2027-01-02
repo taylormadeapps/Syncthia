@@ -1,6 +1,6 @@
 # Syncthia
 
-Press **Play** or **Record** in Audacity 4.0.2 and your sequencer follows the
+Press **Play** or **Record** in Audacity and your sequencer follows the
 project tempo. Syncthia takes the tempo at the start of each take and sends
 24 MIDI Clock pulses per quarter note throughout playback and overdubs.
 
@@ -8,6 +8,8 @@ We built it for a mate recording his live synth rig through a vintage
 Fostex mixer. It’s free from [Ruminant Audio Works](https://www.ruminantaudioworks.com/).
 
 ## Download Syncthia 0.2.0
+
+**We recommend Audacity 4.1 or later.** Audacity 4.0.2 is still supported.
 
 - [Mac](https://github.com/taylormadeapps/Syncthia/releases/download/0.2.0/Syncthia-0.2.0-macOS-arm64.pkg) for Apple silicon, macOS 13 or later. Signed and notarised.
 - [Windows x64](https://github.com/taylormadeapps/Syncthia/releases/download/0.2.0/Syncthia-0.2.0-Windows-x64.exe) for x64 Audacity.

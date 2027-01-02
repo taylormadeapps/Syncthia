@@ -2,7 +2,8 @@
 
 ## Install
 
-Choose the installer for your copy of [Audacity 4.0.2](https://github.com/audacity/audacity/releases/tag/Audacity-4.0.2).
+**We recommend Audacity 4.1 or later.** Audacity 4.0.2 is still supported.
+If you use a beta, work on copies of your projects.
 
 | Audacity | Syncthia installer |
 | --- | --- |
