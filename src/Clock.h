@@ -4,13 +4,14 @@
 
 namespace syncthia {
 
-enum class EventType { Start, Stop, Pause, Resume, Position, Tempo };
+// Only transport edges reach the clock. Seek means the playhead actually moved.
+enum class EventType { Start, Stop, Pause, Resume, Seek };
 
 struct Event {
     EventType type;
     uint64_t hostNs;
     double position; // Project seconds at observation.
-    double bpm;
+    double bpm; // Latched at Start, including across pauses and seeks.
 };
 
 // The output must outlive this clock. The host thread owns start, shutdown and

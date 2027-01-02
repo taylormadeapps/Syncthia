@@ -90,7 +90,7 @@ a private signing profile or an upload token in any shared file.
 Keep release notes outside the assets directory. Lead with what changed and
 who needs the update. Name the tested systems, unsigned Windows builds and
 known limitations. Link to [timing results](timing.md) for measurements.
-See the [0.1.1 release notes](release-notes/0.1.1.md) and [revised 0.1.0 notes](release-notes/0.1.0.md).
+See the [0.2.0 release notes](release-notes/0.2.0.md), [0.1.1 release notes](release-notes/0.1.1.md) and [revised 0.1.0 notes](release-notes/0.1.0.md).
 
 With approval to create a GitHub draft, set `notes` to the reviewed file for
 this tag. Check for an existing release with

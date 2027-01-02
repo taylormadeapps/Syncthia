@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <thread>
 
 using namespace syncthia;
@@ -120,6 +121,28 @@ void packets() {
     CHECK(!output->connected() && !output->send(seek, 5, 0) && Driver::used == 4);
 }
 
+struct Submission {
+    DWORD word;
+    uint64_t offsetNs;
+};
+
+// Observe the WinMM calls after the real worker has drained and joined.
+// Unlike a timestamped Core MIDI packet, each short message must wait until due.
+void checkSubmissions(Clock& clock, uint64_t origin, std::initializer_list<Submission> expected) {
+    const auto limit = origin + 2'000'000'000;
+    while (clock.pending() && hostNowNs() < limit)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(!clock.pending() && !clock.failed());
+    clock.shutdown();
+    CHECK(Driver::used == expected.size());
+    size_t i = 0;
+    for (const auto& message : expected) {
+        CHECK(Driver::words[i] == message.word);
+        CHECK(Driver::submitted[i] >= origin + message.offsetNs);
+        ++i;
+    }
+}
+
 void delayedWorker() {
     Driver::used = 0;
     std::string error;
@@ -132,16 +155,39 @@ void delayedWorker() {
     CHECK(clock.push({EventType::Stop, now + 50000000, .05, 120}));
     // No message pump or position reports. The actual worker sends at
     // 25, 45.833 and 66.667 ms, then Stop at 75 ms, without any lookahead.
-    const auto limit = now + 2000000000;
-    while (clock.pending() && hostNowNs() < limit)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(!clock.pending() && !clock.failed());
-    clock.shutdown();
-    const DWORD expected[] = {0xfa, 0xf8, 0xf8, 0xf8, 0xfc};
-    CHECK(Driver::used == std::size(expected));
-    CHECK(std::equal(std::begin(expected), std::end(expected), Driver::words));
-    CHECK(Driver::submitted[0] >= now + 25000000 && Driver::submitted[2] >= now + 45833333 &&
-          Driver::submitted[3] >= now + 66666667 && Driver::submitted[4] >= now + 75000000);
+    checkSubmissions(clock, now, {
+        {0xfa, 25'000'000}, {0xf8, 25'000'000}, {0xf8, 45'833'333},
+        {0xf8, 66'666'667}, {0xfc, 75'000'000}
+    });
+}
+
+void positionedWorker() {
+    Driver::used = 0;
+    std::string error;
+    auto output = win::open<Driver>("winmm:port-a", error);
+    CHECK(output && output->submissionLeadNs() == 0);
+    Clock clock(*output);
+    CHECK(clock.start(0));
+    constexpr uint64_t ms = 1'000'000;
+    const auto t = hostNowNs();
+    // Stop before the first sixteenth. Nothing from this launch may escape.
+    CHECK(clock.push({EventType::Start, t, 2.030, 120}));
+    CHECK(clock.push({EventType::Stop, t + 10 * ms, 2.040, 120}));
+    // 16.350 s at 120 BPM targets SPP 131 at 16.375 s (F2 03 01).
+    CHECK(clock.push({EventType::Start, t + 20 * ms, 16.350, 120}));
+    CHECK(clock.push({EventType::Pause, t + 76 * ms, 16.406, 120}));
+    // A different reported position and tempo must not relocate a resume.
+    CHECK(clock.push({EventType::Resume, t + 105 * ms, 1.0, 60}));
+    // Only a confirmed seek relocates the clock, still at the original BPM.
+    CHECK(clock.push({EventType::Seek, t + 135 * ms, 4.100, 60}));
+    CHECK(clock.push({EventType::Stop, t + 190 * ms, 4.155, 60}));
+    checkSubmissions(clock, t, {
+        {0x0103f2, 45 * ms}, {0xfb, 45 * ms}, {0xf8, 45 * ms},
+        {0xf8, 65'833'333}, {0xfc, 76 * ms},
+        {0xfb, 105 * ms}, {0xf8, 105 * ms}, {0xf8, 125'833'333}, {0xfc, 135 * ms},
+        {0x0021f2, 160 * ms}, {0xfb, 160 * ms}, {0xf8, 160 * ms},
+        {0xf8, 180'833'333}, {0xfc, 190 * ms}
+    });
 }
 }
 
@@ -149,6 +195,7 @@ int main() {
     identity();
     packets();
     delayedWorker();
+    positionedWorker();
     CHECK(Driver::closes == Driver::opens);
     // Exercise WinMM enumeration without ever opening a real device.
     std::string error;

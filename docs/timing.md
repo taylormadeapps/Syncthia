@@ -11,8 +11,9 @@ correct a late or inconsistent start.
 
 ## What we measured
 
-Syncthia opens the MIDI port when you arm it. It starts the clock on
-Audacity’s transport signal without waiting for the playhead to move.
+Syncthia opens the MIDI port when you arm it. At project zero with no
+clock delay, the first pulse follows Audacity’s transport signal immediately.
+For starts elsewhere, see [starting partway through a song](user-guide.md#starting-partway-through-a-song).
 We haven’t measured physical MIDI timing on either platform.
 
 ### Mac, signed release 0.1.0
@@ -25,6 +26,15 @@ Start and the first Clock shared a timestamp. Seven pulses arrived at
 120 BPM while the test blocked the host thread for 140 ms.
 
 ### Windows 11 on Arm
+
+In development testing for 0.2.0, the clock passed two foreground tests
+per build on native ARM64 and emulated x64. The simulated WinMM driver verified the
+message order and checked for early sends. The service tests loaded each
+DLL with the Qt runtimes from Audacity 4.0.2 and 4.1 Beta 1. These tests
+used simulated transport events. They cannot measure when Audacity
+signals Record or where recorded beats land on its grid.
+
+### Windows 11 on Arm, versions 0.1.0 and 0.1.1
 
 In Audacity 4.0.2, the transport display followed Play, Pause, Resume and Stop
 on emulated x64 (0.1.0) and native ARM64 (0.1.1). The VM had no selectable

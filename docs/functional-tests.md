@@ -34,7 +34,9 @@ Replace `all` with a named suite and choose a fresh report path for focused veri
 | `timing` | Two cases covering a take shorter than the delay and five simulated recording starts with the host thread blocked for 140 ms | Unavailable |
 | `transport` | Three cases covering project and tempo changes, play, pause, resume, recording with lead-in, positioning and stop | Two cases covering project and tempo changes and disarmed playback, pause, recording and stop |
 
-Both `clock` suites exercise 24 PPQN, delays, short takes, late playhead reports, jumps, tempo changes and queue and port faults. The service tests load the staged native library using offscreen Qt and mock Audacity models. On macOS the MIDI tests create temporary virtual destinations. On Windows `win_midi` enumerates real outputs but sends only to a simulated driver. A pass with zero selectable outputs is valid. Windows loopback, armed transport in Audacity and hardware timing need separate checks.
+Both `clock` suites exercise 24 PPQN, latched tempo, delays, exact and off-grid starts, pending launch cancellation, late playhead reports, confirmed jumps and queue and port faults. The service tests load the staged native library using offscreen Qt and mock Audacity models. On macOS the MIDI tests create temporary virtual destinations.
+
+On Windows `win_midi` enumerates real outputs but sends only to a simulated driver. A pass with zero selectable outputs is valid. The test runs the shared clock through the Windows timer and WinMM adapter. It checks each short message for order and early submission, including a cancelled launch, a nonzero start using both song position bytes, pause, resume and a confirmed seek at the original tempo. Windows loopback, armed transport in Audacity and hardware timing need separate checks.
 
 Reports identify the platform and tests, hash the participating binaries and retain individual Mac timing samples when present. Rebuild after any source change. The separate `live` command analyses saved CSV captures from two cold starts and any supplied warm takes.
 

@@ -7,8 +7,10 @@ and prepare the worker before any Play or Record edge. Timestamp at direct
 native signal entry. Keep device discovery, logging, file I/O, waits, queued
 GUI hops and network traffic off the timing path. Keep the single producer,
 bounded queue and worker ownership intact. The worker advances absolute
-24 PPQN deadlines independently of playhead reports. Filter noisy reports
-without mistaking a delayed first sample for a seek.
+24 PPQN deadlines from the tempo at Start. Count six pulses per MIDI song
+position unit. For a start between sixteenths, wait for the next boundary.
+Only a confirmed playback jump can reposition the running clock. Recording
+reports and changes to the return cursor leave its phase alone.
 
 Keep the Mac and Windows adapters behind the platform interfaces. A new backend must
 define its clock domain, wait cancellation, event ordering, port identity

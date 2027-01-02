@@ -1,5 +1,12 @@
 # Syncthia history
 
+## 0.2.0 — 2027-01-02
+
+- Syncthia takes the project tempo at Start and counts its own pulses until Stop. Moving the return cursor or receiving position updates during recording leaves the clock running at the same rate.
+- Playback jumps require confirmation from the playhead. Starts and confirmed jumps between sixteenths now wait for the next sixteenth before sending Song Position Pointer, Continue and the first Clock.
+- Pause and resume preserve the pulse count. Stopping before a scheduled start cancels it.
+- Available for Apple silicon, Windows x64 and Windows ARM64.
+
 ## 0.1.1 — 2027-01-01
 
 - Added an unsigned installer for native ARM64 Audacity 4.0.2 on Windows. This fixes the blank **Configure** window caused by the x64 extension.

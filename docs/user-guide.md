@@ -13,7 +13,7 @@ Choose the installer for your copy of [Audacity 4.0.2](https://github.com/audaci
 On Windows 11 on Arm, check `Audacity4.exe` in Task Manager → Details.
 Right-click a column heading and choose **Select columns → Architecture**.
 
-[Download Syncthia 0.1.1](../README.md#download-syncthia-011), check the
+[Download Syncthia 0.2.0](../README.md#download-syncthia-020), check the
 SHA-256 checksum, quit Audacity and run the installer under your usual account.
 
 If you used the x64 installer and **Configure** was blank in ARM64 Audacity,
@@ -37,14 +37,21 @@ Stop Audacity’s transport before changing settings or restarting Syncthia. **A
 
 ## Starting partway through a song
 
+At 120 BPM, a sixteenth note lasts 125 ms. Start 50 ms after a sixteenth and Syncthia waits 75 ms for the next one.
+
 | Audacity | MIDI messages |
 | --- | --- |
 | Play or record from zero | Start and first Clock together |
-| Start elsewhere | Song Position Pointer, Continue, Clock |
-| Pause or stop | Stop |
-| Resume | Continue, Clock |
+| Start exactly on a later sixteenth | Song Position Pointer, Continue and Clock together |
+| Start between sixteenths | Wait for the next sixteenth, then send Song Position Pointer, Continue and Clock together |
+| Pause or stop while sending | Stop |
+| Resume after sending | Continue and Clock at the saved pulse count |
 
-If your sequencer only starts from zero, check that it supports **Song Position Pointer** and **Continue**. For the closest match, start on a sixteenth note. Syncthia rounds positions down to whole sixteenths, up to 16,383. It can miss small jumps and short loops.
+At 120 BPM a sixteenth lasts 125 ms. Starting at 7.999 seconds puts the first pulse at 8 seconds. Starting at 8.001 seconds puts it at 8.125 seconds. **Clock delay** applies in addition to this wait. Stop cancels a pending start. Pause freezes the remaining wait until you resume.
+
+Syncthia uses the tempo at Start until you stop. During playback a confirmed playhead jump stops the outgoing clock and starts it from the new position using the same sixteenth rule. Clicking in a track to set the return cursor leaves playback running. A short loop or a small jump can be missed. During recording, position reports never move the clock.
+
+If your sequencer only starts from zero, check that it supports **Song Position Pointer** and **Continue**. The highest target is 16,383 sixteenths. A start or seek beyond that limit stops the clock.
 
 MIDI Clock uses no channel. Syncthia sends neither MTC nor MMC.
 

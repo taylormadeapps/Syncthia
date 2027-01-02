@@ -20,6 +20,7 @@ class Model : public QObject {
     Q_PROPERTY(bool isPlaying MEMBER playing NOTIFY isPlayingChanged)
     Q_PROPERTY(bool isPaused MEMBER paused NOTIFY isPlayingChanged)
     Q_PROPERTY(bool isRecording MEMBER recording NOTIFY isRecordingChanged)
+    Q_PROPERTY(double lastPlaybackSeekTime MEMBER lastPlaybackSeekTime NOTIFY lastPlaybackSeekTimeChanged)
     Q_PROPERTY(bool visible MEMBER visible)
     Q_PROPERTY(bool isEnabled MEMBER enabled NOTIFY isEnabledChanged)
     Q_PROPERTY(QVariantList items MEMBER items NOTIFY itemsChanged)
@@ -28,12 +29,13 @@ class Model : public QObject {
 public:
     bool playing = false, paused = false, recording = false, visible = false, enabled = true;
     QVariantList items;
-    double position = 0, tempo = 120;
+    double position = 0, tempo = 120, lastPlaybackSeekTime = 0;
     Q_INVOKABLE void init() {}
     Q_INVOKABLE void load() {}
 signals:
     void isPlayingChanged();
     void isRecordingChanged();
+    void lastPlaybackSeekTimeChanged();
     void isEnabledChanged();
     void itemsChanged();
     void currentValueChanged();
@@ -136,6 +138,7 @@ private slots:
         toolbar.items = {QVariant::fromValue(&time)};
         time.position = 0;
         time.tempo = 120;
+        transport.lastPlaybackSeekTime = 0;
         transport.playing = transport.recording = transport.paused = lead.visible = false;
         QVERIFY(load());
         QCOMPARE(state(), "Stopped");
@@ -403,8 +406,39 @@ private slots:
         QVERIFY(!apply(port, 100));
         QVERIFY(!run("restart"));
         QCOMPARE(nextMessage(), "FA");
+        QCOMPARE(nextMessage(true), "F8");
+
+        // A tempo notification affects the next take, including its SPP.
+        time.tempo = 60;
+        emit time.timeSignatureChanged();
+
+        // A track click changes the saved cursor while playback continues.
+        transport.lastPlaybackSeekTime = 8.03;
+        emit transport.lastPlaybackSeekTimeChanged();
         time.position = 0.03;
         emit time.currentValueChanged();
+        QCOMPARE(nextMessage(true), "F8");
+
+        // An actual seek updates both models. At 120 BPM the next sixteenth
+        // after 2.030 s is 2.125 s (SPP 17), whichever signal arrives first.
+        time.position = 2.03;
+        emit time.currentValueChanged();
+        transport.lastPlaybackSeekTime = 2.03;
+        emit transport.lastPlaybackSeekTimeChanged();
+        QCOMPARE(nextMessage(), "FC");
+        QCOMPARE(nextMessage(true), "F2 11 00");
+        QCOMPARE(nextMessage(true), "FB");
+        QCOMPARE(nextMessage(true), "F8");
+
+        transport.lastPlaybackSeekTime = 4.03;
+        emit transport.lastPlaybackSeekTimeChanged();
+        time.position = 4.03;
+        emit time.currentValueChanged();
+        QCOMPARE(nextMessage(), "FC");
+        QCOMPARE(nextMessage(true), "F2 21 00");
+        QCOMPARE(nextMessage(true), "FB");
+        QCOMPARE(nextMessage(true), "F8");
+
         transport.paused = true;
         emit transport.isPlayingChanged();
         QCOMPARE(state(), "Paused");
@@ -419,7 +453,7 @@ private slots:
         time.position = 2;
         transport.playing = true;
         emit transport.isPlayingChanged();
-        QCOMPARE(nextMessage(), "F2 10 00");
+        QCOMPARE(nextMessage(), "F2 08 00");
         QCOMPARE(nextMessage(), "FB");
         QVERIFY(QMetaObject::invokeMethod(service.get(), "stop"));
         QCOMPARE(nextMessage(), "FC");
@@ -435,9 +469,22 @@ private slots:
         emit transport.isRecordingChanged();
         QCOMPARE(state(), "Recording");
         QCOMPARE(nextMessage(), "FA");
+        QCOMPARE(nextMessage(true), "F8");
         lead.visible = false;
         emit transport.isRecordingChanged();
         QCOMPARE(state(), "Recording");
+
+        // Recording must keep clocking through position discontinuities,
+        // even when the saved playback cursor matches the displayed time.
+        time.position = 3.03;
+        emit time.currentValueChanged();
+        transport.lastPlaybackSeekTime = 3.03;
+        emit transport.lastPlaybackSeekTimeChanged();
+        QCOMPARE(nextMessage(true), "F8");
+        time.position = 0.04;
+        emit time.currentValueChanged();
+        QCOMPARE(nextMessage(true), "F8");
+
         emit transport.isRecordingChanged();
         QCOMPARE(state(), "Paused");
         QCOMPARE(nextMessage(), "FC");

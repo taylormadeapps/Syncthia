@@ -17,138 +17,120 @@ constexpr double minuteNs = 60e9;
 constexpr double pulsesPerQuarter = 24;
 constexpr double secondsPerSixteenthAtOneBpm = 15;
 
-bool transportEdge(EventType type) noexcept {
-    return type != EventType::Position && type != EventType::Tempo;
-}
+constexpr uint64_t pulsesPerSixteenth = 6;
+constexpr unsigned maxSongPosition = 0x3fff;
 
-// The fixed delay shifts the entire timeline. Never sleep inside an individual
-// command handler: a later Stop must remain queued even for a very short tap.
+enum class Activity { Idle, Waiting, Sending };
+
+// The worker owns musical time. A seek changes the pulse number and origin,
+// while a simple resume keeps the next pulse number in the song.
 class Timeline {
 public:
     explicit Timeline(MidiOutput& port) : output(port) {}
+
+    Activity activity() const noexcept { return state; }
     uint64_t nextPulse() const noexcept {
-        return running ? static_cast<uint64_t>(next + 0.5) : UINT64_MAX;
+        if (state == Activity::Idle) return UINT64_MAX;
+        // Round the entire interval once, never the individual pulse period.
+        return originNs + static_cast<uint64_t>((nextIndex - originIndex) * period + 0.5);
     }
+
     bool tick() noexcept {
-        // Advance an absolute phase, not a rounded sleep duration.
-        if (!send(&pulse, 1, nextPulse())) return false;
-        next += period;
+        const auto due = nextPulse();
+        uint8_t packet[5];
+        size_t n = 0;
+        if (state == Activity::Waiting) {
+            const auto count = nextIndex / pulsesPerSixteenth;
+            if (!continuing && count) {
+                packet[n++] = spp;
+                packet[n++] = count & 0x7f;
+                packet[n++] = (count >> 7) & 0x7f;
+            }
+            packet[n++] = (continuing || count) ? continueByte : startByte;
+            state = Activity::Sending; // Best-effort Stop on a partial send.
+        }
+        packet[n++] = pulse;
+        if (!send(packet, n, due)) return false;
+        ++nextIndex;
         return true;
     }
+
     bool stop(uint64_t due) noexcept {
-        if (!running) return true;
-        if (!send(&stopByte, 1, due)) return false;
-        running = false;
+        if (state == Activity::Sending && !send(&stopByte, 1, due)) return false;
+        state = Activity::Idle;
+        paused = false;
         return true;
     }
+
     bool accept(const Event& e, uint64_t due) noexcept {
         switch (e.type) {
         case EventType::Stop:
-        case EventType::Pause:
             return stop(due);
-        case EventType::Start:
+        case EventType::Pause:
+            if (state == Activity::Idle) return true;
+            // A pending launch has no MIDI clock count at the receiver yet.
+            continuing = state == Activity::Sending;
+            remainingNs = continuing ? 0 : nextPulse() - due;
+            if (!stop(due)) return false;
+            paused = true;
+            return true;
         case EventType::Resume:
-            if (running) return true;
-            return begin(e, due, e.type == EventType::Resume);
-        case EventType::Position:
-        case EventType::Tempo:
-            if (!running) return true;
-            break;
-        }
-        if (!valid(e)) return false;
-        if (e.bpm != tempo) {
-            const double fraction = std::clamp((next - due) / period, 0.0, 1.0);
+            if (!paused) return true;
+            paused = false;
+            return schedule(due, remainingNs);
+        case EventType::Start:
+            if (state != Activity::Idle) return true;
+            if (!std::isfinite(e.bpm) || e.bpm <= 0) return false;
             tempo = e.bpm;
             period = minuteNs / (pulsesPerQuarter * tempo);
-            next = due + fraction * period;
+            if (period < minimumPeriodNs || period >= 1e18) return false;
+            return locate(e.position, due);
+        case EventType::Seek:
+            if (state == Activity::Idle) return true;
+            return stop(due) && locate(e.position, due);
         }
-        if (e.type != EventType::Position) return true;
-
-        // A cold host can emit its start late, then spend over a second
-        // delivering the first position. A fixed offset is not a seek.
-        // Detect steps in project time relative to elapsed host time.
-        constexpr double stepSeconds = 0.150;
-        constexpr double largeJumpSeconds = 0.500;
-        const double elapsed = (due - previousNs) / 1e9;
-        const double moved = e.position - previousPosition;
-        const double jump = moved - elapsed;
-        if (moved < -stepSeconds || jump > largeJumpSeconds)
-            return stop(due) && begin(e, due, false);
-        if (previousNs != originNs && std::abs(jump) > stepSeconds) {
-            // Keep the last good sample until another update confirms a
-            // smaller step. One stale report can be followed by a catch-up.
-            if (jump * suspectJump > 0 && std::abs(jump - suspectJump) < stepSeconds)
-                return stop(due) && begin(e, due, false);
-            suspectJump = jump;
-            return true;
-        }
-        suspectJump = 0;
-        previousNs = due;
-        previousPosition = e.position;
-
-        // 4.0.2 can shift its display by ~40 ms during the first 230 ms.
-        // The worker is already clocking. Only defer the drift estimate.
-        if (due - originNs < 250000000) return true;
-        const double expected = originSeconds + (due - originNs) / 1e9;
-        const double error = e.position - expected;
-        // Estimate the settled reporting bias. Cap phase corrections at 20 us.
-        if (observations < 16) {
-            bias += (error - bias) / ++observations;
-        } else {
-            filtered += (error - bias - filtered) / 64.0;
-            const double nudge = std::clamp(filtered / 64.0, -20e-6, 20e-6);
-            originSeconds += nudge;
-            filtered -= nudge;
-            next = std::max(double(due), next - nudge * 1e9);
-        }
-        return true;
+        return false;
     }
 
 private:
     MidiOutput& output;
-    bool running = false;
-    uint64_t lastSent = 0, originNs = 0, previousNs = 0;
-    double previousPosition = 0, suspectJump = 0;
-    double originSeconds = 0, next = 0, tempo = 0, period = 0;
-    unsigned observations = 0;
-    double filtered = 0, bias = 0;
+    Activity state = Activity::Idle;
+    bool paused = false, continuing = false;
+    uint64_t lastSent = 0, originNs = 0, remainingNs = 0;
+    uint64_t originIndex = 0, nextIndex = 0;
+    double tempo = 0, period = 0;
 
-    static bool valid(const Event& e) noexcept {
-        return std::isfinite(e.position) && e.position >= 0 && std::isfinite(e.bpm)
-            && e.bpm > 0 && minuteNs / (pulsesPerQuarter * e.bpm) >= minimumPeriodNs
-            && minuteNs / (pulsesPerQuarter * e.bpm) < 1e18;
-    }
     bool send(const uint8_t* data, size_t count, uint64_t due) noexcept {
         // Never put a Stop before a pulse that the OS has already accepted.
         lastSent = std::max({lastSent, due, hostNowNs()});
         return output.send(data, count, lastSent);
     }
-    bool begin(const Event& e, uint64_t due, bool resume) noexcept {
-        if (!valid(e)) return false;
-        tempo = e.bpm;
-        period = minuteNs / (pulsesPerQuarter * tempo);
-        next = due + period;
-        previousNs = originNs = due;
-        previousPosition = originSeconds = e.position;
-        suspectJump = 0;
-        observations = 0;
-        filtered = bias = 0;
 
-        // MIDI SPP counts whole sixteenths in two little-endian 7-bit bytes.
-        // A simple pause/resume preserves the device's current clock count.
-        uint8_t packet[5];
-        size_t n = 0;
-        if (!resume && e.position > 0) {
-            const auto count = std::floor(e.position * tempo / secondsPerSixteenthAtOneBpm);
-            if (count > 16383) return false;
-            packet[n++] = spp;
-            packet[n++] = static_cast<unsigned>(count) & 0x7f;
-            packet[n++] = static_cast<unsigned>(count) >> 7;
-        }
-        packet[n++] = (resume || e.position > 0) ? continueByte : startByte;
-        packet[n++] = pulse;
-        running = true; // Allow a best-effort Stop if the port fails mid-packet.
-        return send(packet, n, due);
+    bool locate(double position, uint64_t due) noexcept {
+        if (!std::isfinite(position) || position < 0) return false;
+        const double units = position * tempo / secondsPerSixteenthAtOneBpm;
+        if (!std::isfinite(units)) return false;
+        // At nanosecond resolution an exact grid point can land either side
+        // of an integer after the seconds-to-sixteenths conversion.
+        const double unitNs = pulsesPerSixteenth * period;
+        const double nearest = std::round(units);
+        const bool aligned = std::abs(units - nearest) * unitNs < 0.5;
+        const double target = aligned ? nearest : std::ceil(units);
+        if (target > maxSongPosition) return false;
+        nextIndex = static_cast<uint64_t>(target) * pulsesPerSixteenth;
+        continuing = paused = false;
+        const auto wait = aligned ? 0 : static_cast<uint64_t>((target - units) * unitNs + 0.5);
+        return schedule(due, wait);
+    }
+
+    bool schedule(uint64_t due, uint64_t wait) noexcept {
+        if (wait >= UINT64_MAX - due) return false;
+        originNs = due + wait;
+        originIndex = nextIndex;
+        state = Activity::Waiting;
+        // The regular deadline loop also handles this first pulse. Stop,
+        // Pause and a replacement Seek can cancel it before submission.
+        return wait != 0 || tick();
     }
 };
 } // namespace
@@ -162,14 +144,15 @@ struct Clock::Worker {
     const uint64_t delayNs, lookAheadNs;
     std::unique_ptr<Wake> wake = Wake::create();
     std::thread thread;
-    std::atomic<bool> exit{false}, fault{false}, transmitting{false};
+    std::atomic<bool> exit{false}, fault{false};
+    std::atomic<Activity> activity{Activity::Idle};
 
     // Single producer (Audacity model thread), single consumer (clock thread).
-    // The largest delay normally holds about 16 position reports at 60 Hz.
     std::array<Event, 512> queue{};
     std::atomic<size_t> read{0}, write{0};
     std::atomic<size_t> pendingEdges{0};
-    static_assert(std::atomic<size_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free);
+    static_assert(std::atomic<size_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free
+                  && std::atomic<Activity>::is_always_lock_free);
 
     bool push(const Event& event) noexcept {
         if (fault.load() || exit.load()) return false;
@@ -181,7 +164,7 @@ struct Clock::Worker {
             return false;
         }
         queue[index] = event;
-        if (transportEdge(event.type)) ++pendingEdges;
+        ++pendingEdges;
         write.store(next, std::memory_order_release);
         if (wake->signal()) return true;
         fault = true;
@@ -204,17 +187,17 @@ struct Clock::Worker {
                 const Event event = queue[index];
                 read.store((index + 1) % queue.size(), std::memory_order_release);
                 if (!timeline.accept(event, command)) fault = true;
-                transmitting = timeline.nextPulse() != UINT64_MAX && !fault.load();
-                if (transportEdge(event.type)) --pendingEdges;
-            } else if (!timeline.tick()) {
-                fault = true;
-            } else if (timeline.nextPulse() <= now) {
+                activity = timeline.activity();
+                --pendingEdges;
+            } else {
+                const bool first = timeline.activity() == Activity::Waiting;
                 // A whole pulse was missed. Stop rather than firing a burst.
-                fault = true;
+                if (!timeline.tick() || timeline.nextPulse() <= now) fault = true;
+                if (first) activity = timeline.activity();
             }
         }
         if (!timeline.stop(hostNowNs())) fault = true;
-        transmitting = false;
+        activity = Activity::Idle;
     }
 };
 
@@ -253,8 +236,11 @@ void Clock::shutdown() noexcept {
     worker.reset();
 }
 bool Clock::push(const Event& event) noexcept { return worker && worker->push(event); }
-bool Clock::pending() const noexcept { return worker && !worker->fault.load() && worker->pendingEdges.load() != 0; }
-bool Clock::transmitting() const noexcept { return worker && worker->transmitting.load(); }
+bool Clock::pending() const noexcept {
+    return worker && !worker->fault.load()
+        && (worker->pendingEdges.load() != 0 || worker->activity.load() == Activity::Waiting);
+}
+bool Clock::transmitting() const noexcept { return worker && worker->activity.load() == Activity::Sending; }
 bool Clock::failed() const noexcept { return worker && worker->fault.load(); }
 
 } // namespace syncthia

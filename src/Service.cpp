@@ -1,4 +1,5 @@
 #include "Clock.h"
+#include "PlaybackJump.h"
 #include "Platform.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -95,9 +96,11 @@ public:
             || !QMetaObject::invokeMethod(model, "init", Qt::DirectConnection)
             || !QMetaObject::invokeMethod(bar, "load", Qt::DirectConnection)
             || !bind(model, "isPlaying", playProp) || !bind(model, "isPaused", pauseProp)
+            || !bind(model, "lastPlaybackSeekTime", seekProp)
             || !bind(model, "isRecording", recProp) || !bind(lead, "visible", leadProp)
             || !connect(model, SIGNAL(isPlayingChanged()), this, SLOT(playChanged()), Qt::DirectConnection)
             || !connect(model, SIGNAL(isRecordingChanged()), this, SLOT(recordChanged()), Qt::DirectConnection)
+            || !connect(model, SIGNAL(lastPlaybackSeekTimeChanged()), this, SLOT(cursorChanged()), Qt::DirectConnection)
             || !connect(bar, SIGNAL(itemsChanged()), this, SLOT(bindClock()))
             || !connect(bar, SIGNAL(isEnabledChanged()), this, SLOT(bindClock()))) {
             reject("Incompatible Audacity transport models.");
@@ -190,16 +193,21 @@ signals:
 private slots:
     void playChanged() { const auto now = hostNowNs(); transition(now, false); }
     void recordChanged() { const auto now = hostNowNs(); transition(now, true); }
+    void cursorChanged() {
+        const auto now = hostNowNs();
+        if (!onThread() || !clock || mode != Mode::Playing || !model) return;
+        const double target = seekProp.read(model).toDouble();
+        if (jump.cursor(now, target)) enqueue(EventType::Seek, jump.positionTime(), target);
+    }
     void positionChanged() {
         const auto now = hostNowNs();
-        if (onThread() && clock && mode != Mode::Idle && !paused(mode))
-            post(EventType::Position, now);
+        if (!onThread() || !clock || mode != Mode::Playing || !timeItem) return;
+        const double pos = posProp.read(timeItem).toDouble();
+        if (jump.position(now, pos)) enqueue(EventType::Seek, now, pos);
     }
     void tempoChanged() {
-        const auto now = hostNowNs();
         if (!onThread() || !timeItem) return;
         tempo = tempoProp.read(timeItem).toDouble();
-        if (clock && mode != Mode::Idle) post(EventType::Tempo, now);
         emit statusChanged();
     }
     void bindClock() {
@@ -235,7 +243,8 @@ private:
     QStringList ids, names;
     QString error, discoveryProblem;
     QPointer<QObject> model, bar, lead, timeItem;
-    QMetaProperty playProp, pauseProp, recProp, leadProp, posProp, tempoProp;
+    QMetaProperty playProp, pauseProp, recProp, leadProp, posProp, tempoProp, seekProp;
+    PlaybackJump jump;
     QTimer health;
     std::unique_ptr<MidiOutput> output;
     std::unique_ptr<Clock> clock;
@@ -334,10 +343,13 @@ private:
         emit statusChanged();
     }
     void post(EventType type, uint64_t now) {
-        const bool stopping = type == EventType::Stop || type == EventType::Pause;
-        if (!available() && !stopping) { badSignal.store(true); return; }
+        if (type == EventType::Start && !available()) { badSignal.store(true); return; }
         const double pos = timeItem ? posProp.read(timeItem).toDouble() : 0.0;
-        if (!clock->push({type, now, pos, tempo > 0 ? tempo : 120.0})) badSignal.store(true);
+        if (type == EventType::Start || type == EventType::Resume) jump.start(now, pos);
+        enqueue(type, now, pos);
+    }
+    void enqueue(EventType type, uint64_t now, double pos) {
+        if (!clock->push({type, now, pos, tempo})) badSignal.store(true);
     }
 };
 }
